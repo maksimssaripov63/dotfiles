@@ -110,6 +110,9 @@ const backlight = createPoll("LIGHT:100%", 100, [
   "-c",
   'cur=$(cat /sys/class/backlight/intel_backlight/brightness 2>/dev/null | head -n1); max=$(cat /sys/class/backlight/intel_backlight/max_brightness 2>/dev/null | head -n1); if [ -n "$cur" ] && [ -n "$max" ]; then awk -v c=$cur -v m=$max \'BEGIN {printf "LIGHT:%.0f%%", (c/m)*100}\'; fi',
 ]);
+const nightTemp = createPoll(4500, 1000, [
+  "sh", "-c", "cat /tmp/night_temp 2>/dev/null || echo 4500",
+], (o) => parseInt(o.trim(), 10) || 4500);
 
 // --- Состояния для рабочих ползунков в поповерах ---
 const volVal = createPoll(0.5, 300, [
@@ -142,6 +145,10 @@ const lightVal = createPoll(0.8, 300, [
   "sh", "-c",
   "awk -v c=$(cat /sys/class/backlight/intel_backlight/brightness) -v m=$(cat /sys/class/backlight/intel_backlight/max_brightness) 'BEGIN {print c/m}'",
 ], (o) => parseFloat(o) || 0.5);
+
+const nightLight = createPoll(false, 1000, [
+  "sh", "-c", "pgrep -x hyprsunset >/dev/null && echo 1 || echo 0",
+], (o) => o.trim() === "1");
 
 const btDevices = createPoll([], 3000, [
   "sh", "-c",
@@ -699,14 +706,56 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
           >
             <label label={backlight} />
             <popover>
-              <box spacing={8} cssClasses={["popup-box"]}>
-                <label label="  " />
-                <SmoothSlider
-                  width={160}
-                  min={0.02}
-                  value={lightVal}
-                  onChange={(val) => run(`brightnessctl -d intel_backlight set ${Math.round(val * 100)}%`)}
-                />
+              <box orientation={Gtk.Orientation.VERTICAL} spacing={8} cssClasses={["popup-box"]}>
+                {/* Ползунок яркости экрана */}
+                <box spacing={8}>
+                  <label label="☀" />
+                  <SmoothSlider
+                    width={160}
+                    min={0.02}
+                    value={lightVal}
+                    onChange={(val) =>
+                      run(`brightnessctl -d intel_backlight set ${Math.round(val * 100)}%`)
+                    }
+                  />
+                </box>
+
+                {/* Кнопка Вкл/Выкл ночного света */}
+                <button
+                  cssClasses={nightLight((on) => (on ? ["focused"] : []))}
+                  onClicked={() =>
+                    run(
+                      'if pgrep -x hyprsunset >/dev/null; then pkill -x hyprsunset; else T=$(cat /tmp/night_temp 2>/dev/null || echo 4500); hyprsunset -t "$T" >/dev/null 2>&1 & fi',
+                    )
+                  }
+                >
+                  <label
+                    label={nightLight((on) =>
+                      on ? "☾ Ночной свет: Вкл" : "☾ Ночной свет: Выкл",
+                    )}
+                  />
+                </button>
+
+                {/* Ползунок цветовой температуры (2500K — 6500K) */}
+                <box orientation={Gtk.Orientation.VERTICAL} spacing={2}>
+                  <box spacing={6}>
+                    <label label="Теплота:" hexpand halign={Gtk.Align.START} />
+                    <label label={nightTemp((t) => `${t}K`)} />
+                  </box>
+                  <SmoothSlider
+                    width={180}
+                    min={2500}
+                    max={6500}
+                    step={100}
+                    value={nightTemp}
+                    onChange={(val) => {
+                      const k = Math.round(val / 100) * 100;
+                      run(
+                        `echo ${k} > /tmp/night_temp; if pgrep -x hyprsunset >/dev/null; then hyprctl hyprsunset temperature ${k}; else hyprsunset -t ${k} >/dev/null 2>&1 & fi`,
+                      );
+                    }}
+                  />
+                </box>
               </box>
             </popover>
           </menubutton>
