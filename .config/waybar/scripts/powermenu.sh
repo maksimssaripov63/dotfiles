@@ -8,7 +8,7 @@ screenoff="Выключить дисплей"
 logout="Выход"
 
 # Вызываем кастомное окно rofi
-options="$shutdown\n\n$lock\n$suspend\n$logout\n$screenoff"
+options="$shutdown\n$reboot\n$lock\n$suspend\n$logout\n$screenoff"
 CHOSEN=$(echo -e "$options" | rofi -dmenu -theme ~/.config/rofi/powermenu.rasi -p "Питание:")
 
 case "$CHOSEN" in

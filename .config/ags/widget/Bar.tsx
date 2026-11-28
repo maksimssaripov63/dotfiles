@@ -45,7 +45,7 @@ const playerNames = createPoll([] as string[], 2000, [
 ], (o) => o.trim().split("\n").filter(Boolean));
 
 // --- Вспомогательный запуск команд с обработкой ошибок ---
-const run = (cmd: string) => execAsync(["sh", "-c", cmd]).catch(() => {});
+const run = (cmd: string) => execAsync(["sh", "-c", cmd]).catch(() => { });
 
 // --- 1. Часы ---
 const time = createPoll("", 500, "date '+ %H:%M:%S'");
@@ -79,9 +79,9 @@ const cpu = createPoll("CPU:0%", 2000, [
 ]);
 
 const gpu = createPoll("GPU:0%", 2000, [
-    "sh",
-    "-c",
-    "if grep -q suspended /sys/class/drm/card*/device/power/runtime_status 2>/dev/null && ! nvidia-smi -L >/dev/null 2>&1; then echo 'GPU:0%'; else nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk '/^[0-9]+$/ {printf \"GPU:%s%%\", $1} !/^[0-9]+$/ {print \"GPU:0%\"}'; fi"
+  "sh",
+  "-c",
+  "if grep -q suspended /sys/class/drm/card*/device/power/runtime_status 2>/dev/null && ! nvidia-smi -L >/dev/null 2>&1; then echo 'GPU:0%'; else nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk '/^[0-9]+$/ {printf \"GPU:%s%%\", $1} !/^[0-9]+$/ {print \"GPU:0%\"}'; fi"
 ])
 
 
@@ -116,6 +116,22 @@ const volVal = createPoll(0.5, 300, [
   "sh", "-c",
   "wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print ($2 > 1 ? 1 : $2)}'",
 ], (o) => parseFloat(o) || 0);
+
+// --- Потоки приложений (микшер громкости как в pavucontrol -> Playback) ---
+const sinkInputIds = createPoll([] as string[], 1500, [
+  "sh", "-c",
+  "pactl list sink-inputs short 2>/dev/null | awk '{print $1}'",
+], (o) => o.trim().split("\n").filter(Boolean));
+
+const sinkInputDetails = createPoll(
+  {} as Record<string, { name: string; vol: number; muted: boolean }>,
+  500,
+  ["sh", "-c", "python3 ~/.config/ags/scripts/audio_streams.py"],
+  (o) => {
+    try { return JSON.parse(o); } catch { return {}; }
+  },
+);
+
 
 const micVal = createPoll(0.5, 500, [
   "sh", "-c",
@@ -191,15 +207,15 @@ const wsState = createPoll(
 );
 
 const btopTooltip = createPoll("Загрузка...", 2000, [
-    "sh",
-    "-c",
-    "python3 ~/.config/ags/scripts/sysinfo_btop.py"
+  "sh",
+  "-c",
+  "python3 ~/.config/ags/scripts/sysinfo_btop.py"
 ]);
 
 const memTooltip = createPoll("Загрузка...", 2000, [
-    "sh",
-    "-c",
-    "python3 ~/.config/ags/scripts/meminfo_btop.py"
+  "sh",
+  "-c",
+  "python3 ~/.config/ags/scripts/meminfo_btop.py"
 ]);
 
 // --- Компонент системного трея (GTK4) ---
@@ -241,7 +257,61 @@ function SysTray() {
   );
 }
 
+function SmoothSlider({
+  value,
+  onChange,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  width = 180,
+}: {
+  value: any;
+  onChange: (val: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  width?: number;
+}) {
+  let draggingUntil = 0;
 
+  return (
+    <slider
+      hexpand
+      widthRequest={width}
+      min={min}
+      max={max}
+      step={step}
+      $={(self) => {
+        // Инициализация стартового значения
+        const initVal = typeof value === "function" ? value.get() : value;
+        if (typeof initVal === "number" && !Number.isNaN(initVal)) {
+          self.set_value(initVal);
+        }
+
+        // Обновляем ползунок от опроса ТОЛЬКО когда пользователь его не тянет
+        if (typeof value === "function" && value.subscribe) {
+          const unsub = value.subscribe(() => {
+            if (Date.now() < draggingUntil) return;
+            const v = value.get();
+            if (typeof v === "number" && !Number.isNaN(v) && Math.abs(self.get_value() - v) > 0.005) {
+              self.set_value(v);
+            }
+          });
+          self.connect("destroy", unsub);
+        }
+
+        // Запоминаем момент перетаскивания мышью или скроллом
+        self.connect("change-value", (_, _scroll, val) => {
+          draggingUntil = Date.now() + 1200;
+          const clamped = Math.max(min, Math.min(max, val));
+          self.set_value(clamped);
+          onChange(clamped);
+          return true;
+        });
+      }}
+    />
+  );
+}
 
 // --- Главная верхняя панель ---
 export default function Bar(gdkmonitor: Gdk.Monitor) {
@@ -350,115 +420,115 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
         </box>
 
         <box $type="center" spacing={10}>
-{(() => {
-  const mprisPopover = (
-    <popover>
-      <box orientation={Gtk.Orientation.VERTICAL} spacing={8} cssClasses={["popup-box"]}>
-        <label label={mprisDetail((d) => d.title)} wrap maxWidthChars={36} />
+          {(() => {
+            const mprisPopover = (
+              <popover>
+                <box orientation={Gtk.Orientation.VERTICAL} spacing={8} cssClasses={["popup-box"]}>
+                  <label label={mprisDetail((d) => d.title)} wrap maxWidthChars={36} />
 
-        {/* Ползунок перемотки */}
-        <box spacing={8}>
-          <slider
-            hexpand
-            widthRequest={200}
-            min={0}
-            max={mprisDetail((d) => d.len)}
-            step={1}
-            value={mprisDetail((d) => d.pos)}
-            $={(self) => {
-              self.connect("change-value", (_, _scroll, val) => {
-                const sec = Math.max(0, Math.round(val));
-                run(`players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "\${players[$idx]}" position ${sec}`);
-                return false;
-              });
-            }}
-          />
-          <label label={mprisDetail((d) => d.timeStr)} />
-        </box>
+                  {/* Ползунок перемотки */}
+                  <box spacing={8}>
+                    <slider
+                      hexpand
+                      widthRequest={200}
+                      min={0}
+                      max={mprisDetail((d) => d.len)}
+                      step={1}
+                      value={mprisDetail((d) => d.pos)}
+                      $={(self) => {
+                        self.connect("change-value", (_, _scroll, val) => {
+                          const sec = Math.max(0, Math.round(val));
+                          run(`players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "\${players[$idx]}" position ${sec}`);
+                          return false;
+                        });
+                      }}
+                    />
+                    <label label={mprisDetail((d) => d.timeStr)} />
+                  </box>
 
-        {/* Кнопки управления */}
-        <box spacing={12} halign={Gtk.Align.CENTER}>
-          <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" previous')}>
-            <label label="  " />
-          </button>
-          <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" play-pause')}>
-            <label label="  " />
-          </button>
-          <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" next')}>
-            <label label="  " />
-          </button>
-        </box>
+                  {/* Кнопки управления */}
+                  <box spacing={12} halign={Gtk.Align.CENTER}>
+                    <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" previous')}>
+                      <label label="  " />
+                    </button>
+                    <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" play-pause')}>
+                      <label label="  " />
+                    </button>
+                    <button onClicked={() => run('players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); playerctl -p "${players[$idx]}" next')}>
+                      <label label="  " />
+                    </button>
+                  </box>
 
-        {/* Стабильный список плееров */}
-        <box orientation={Gtk.Orientation.VERTICAL} spacing={4}>
-          <For each={playerNames}>
-            {(pname, idx) => (
+                  {/* Стабильный список плееров */}
+                  <box orientation={Gtk.Orientation.VERTICAL} spacing={4}>
+                    <For each={playerNames}>
+                      {(pname, idx) => (
+                        <button
+                          cssClasses={mprisDetail((d) => (d.activeIdx === idx.get() ? ["focused"] : []))}
+                          onClicked={() => run(`echo ${idx.get()} > /tmp/active_player_idx`)}
+                        >
+                          <label label={mprisDetail((d) => `${d.activeIdx === idx.get() ? "▶ " : ""}${pname.split('.')[2] || pname}`)} />
+                        </button>
+                      )}
+                    </For>
+                  </box>
+                </box>
+              </popover>
+            ) as Gtk.Popover;
+
+            return (
               <button
-                cssClasses={mprisDetail((d) => (d.activeIdx === idx.get() ? ["focused"] : []))}
-                onClicked={() => run(`echo ${idx.get()} > /tmp/active_player_idx`)}
+                cssClasses={["mpris"]}
+                visible={mprisData((m) => m.text !== "")}
+                tooltipText={mprisData((m) => m.tooltip)}
+                onClicked={() =>
+                  run(
+                    'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" play-pause',
+                  )
+                }
+                $={(self) => {
+                  mprisPopover.set_parent(self);
+                  self.connect("destroy", () => mprisPopover.unparent());
+
+                  const rclick = new Gtk.GestureClick({ button: 3 });
+                  rclick.connect("pressed", () =>
+                    run(
+                      'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" next',
+                    ),
+                  );
+                  self.add_controller(rclick);
+
+                  const mclick = new Gtk.GestureClick({ button: 2 });
+                  mclick.connect("pressed", () =>
+                    run(
+                      'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" previous',
+                    ),
+                  );
+                  self.add_controller(mclick);
+
+                  const sideClick = new Gtk.GestureClick({ button: 8 });
+                  sideClick.connect("pressed", () => {
+                    mprisPopover.popup();
+                  });
+                  self.add_controller(sideClick);
+
+                  const scroll = new Gtk.EventControllerScroll({
+                    flags: Gtk.EventControllerScrollFlags.VERTICAL,
+                    propagationPhase: Gtk.PropagationPhase.CAPTURE,
+                  });
+                  scroll.connect("scroll", (_, _dx, dy) => {
+                    const dir = dy < 0 ? "+ 1" : "- 1 + count";
+                    run(
+                      `players=($(playerctl --list-all 2>/dev/null)); count=\${#players[@]}; if [ $count -gt 1 ]; then idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); idx=$(( (idx ${dir}) % count )); echo $idx > /tmp/active_player_idx; fi`,
+                    );
+                  });
+                  self.add_controller(scroll);
+                }}
               >
-                <label label={mprisDetail((d) => `${d.activeIdx === idx.get() ? "▶ " : ""}${pname.split('.')[2] || pname}`)} />
+                <label label={mprisData((m) => m.text)} />
               </button>
-            )}
-          </For>
-        </box>
-      </box>
-    </popover>
-  ) as Gtk.Popover;
-
-  return (
-    <button
-      cssClasses={["mpris"]}
-      visible={mprisData((m) => m.text !== "")}
-      tooltipText={mprisData((m) => m.tooltip)}
-      onClicked={() =>
-        run(
-          'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" play-pause',
-        )
-      }
-      $={(self) => {
-        mprisPopover.set_parent(self);
-        self.connect("destroy", () => mprisPopover.unparent());
-
-        const rclick = new Gtk.GestureClick({ button: 3 });
-        rclick.connect("pressed", () =>
-          run(
-            'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" next',
-          ),
-        );
-        self.add_controller(rclick);
-
-        const mclick = new Gtk.GestureClick({ button: 2 });
-        mclick.connect("pressed", () =>
-          run(
-            'players=($(playerctl --list-all 2>/dev/null)); idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); active_player=${players[$idx]}; [ -n "$active_player" ] && playerctl -p "$active_player" previous',
-          ),
-        );
-        self.add_controller(mclick);
-
-        const sideClick = new Gtk.GestureClick({ button: 8 });
-        sideClick.connect("pressed", () => {
-          mprisPopover.popup();
-        });
-        self.add_controller(sideClick);
-
-        const scroll = new Gtk.EventControllerScroll({
-          flags: Gtk.EventControllerScrollFlags.VERTICAL,
-          propagationPhase: Gtk.PropagationPhase.CAPTURE,
-        });
-        scroll.connect("scroll", (_, _dx, dy) => {
-          const dir = dy < 0 ? "+ 1" : "- 1 + count";
-          run(
-            `players=($(playerctl --list-all 2>/dev/null)); count=\${#players[@]}; if [ $count -gt 1 ]; then idx=$(cat /tmp/active_player_idx 2>/dev/null || echo 0); idx=$(( (idx ${dir}) % count )); echo $idx > /tmp/active_player_idx; fi`,
-          );
-        });
-        self.add_controller(scroll);
-      }}
-    >
-      <label label={mprisData((m) => m.text)} />
-    </button>
-  );
-})()}
+            );
+          })()}
 
           <label cssClasses={["uptime"]} label={uptime} />
           <label cssClasses={["battery"]} label={battery} />
@@ -502,27 +572,27 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
 
         <box $type="end" spacing={8}>
           <button
-    cssClasses={["cpu"]}
-    tooltipMarkup={btopTooltip}
-    onClicked={() => execAsync("kitty -e btop")}
->
-    <label label={cpu} />
-</button>
-<button
-    cssClasses={["gpu"]}
-    tooltipMarkup={btopTooltip}
-    onClicked={() => execAsync("kitty -e btop")}
->
-    <label label={gpu} />
-</button>
+            cssClasses={["cpu"]}
+            tooltipMarkup={btopTooltip}
+            onClicked={() => execAsync("kitty -e btop")}
+          >
+            <label label={cpu} />
+          </button>
+          <button
+            cssClasses={["gpu"]}
+            tooltipMarkup={btopTooltip}
+            onClicked={() => execAsync("kitty -e btop")}
+          >
+            <label label={gpu} />
+          </button>
 
           <button
-    cssClasses={["memory"]}
-    tooltipMarkup={memTooltip}
-    onClicked={() => execAsync("kitty -e btop")}
->
-    <label label={ram} />
-</button>
+            cssClasses={["memory"]}
+            tooltipMarkup={memTooltip}
+            onClicked={() => execAsync("kitty -e btop")}
+          >
+            <label label={ram} />
+          </button>
 
 
           {/* ЗВУК */}
@@ -532,7 +602,7 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
               const scroll = new Gtk.EventControllerScroll({ flags: Gtk.EventControllerScrollFlags.VERTICAL, propagationPhase: Gtk.PropagationPhase.CAPTURE });
               scroll.connect("scroll", (_, _dx, dy) => {
                 if (dy < 0) run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V + 4) / 5) * 5 + 5 )); [ $NEW -le 100 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}%");
-                else run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V - 1) / 5) * 5 - 5 )); [ $NEW -ge 0 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}% || wpctl set-volume @DEFAULT_AUDIO_SINK@ 0%");
+                else run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V - 1) / 5) * 5 )); [ $NEW -ge 0 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}% || wpctl set-volume @DEFAULT_AUDIO_SINK@ 0%");
               });
               self.add_controller(scroll);
             }}
@@ -542,24 +612,50 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
               <box orientation={Gtk.Orientation.VERTICAL} spacing={8} cssClasses={["popup-box"]}>
                 <box spacing={8}>
                   <button onClicked={() => run("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")}>
-                    <label label="  " />
+                    <label label="♪" />
                   </button>
-                  <slider
-  hexpand
-  widthRequest={160}
-  min={0}
-  max={1}
-  step={0.01}
-  value={volVal}
-  $={(self) => {
-    self.connect("change-value", (_, _scroll, val) => {
-      const pct = Math.max(0, Math.min(100, Math.round(val * 100)));
-      run(`wpctl set-volume @DEFAULT_AUDIO_SINK@ ${pct}%`);
-      return false;
-    });
-  }}
-/>
+                  <SmoothSlider
+                    width={160}
+                    value={volVal}
+                    onChange={(val) => run(`wpctl set-volume @DEFAULT_AUDIO_SINK@ ${Math.round(val * 100)}%`)}
+                  />
                 </box>
+                {/* Громкость отдельных программ (Playback) */}
+                <box orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+                  <For each={sinkInputIds}>
+                    {(sid) => (
+                      <box
+                        orientation={Gtk.Orientation.VERTICAL}
+                        spacing={2}
+                        visible={sinkInputDetails((d) => Boolean(d[sid]))}
+                      >
+                        <box spacing={6}>
+                          <button
+                            onClicked={() => run(`pactl set-sink-input-mute ${sid} toggle`)}
+                          >
+                            <label
+                              label={sinkInputDetails((d) => (d[String(sid)]?.muted ? "✕" : "♪"))}
+                            />
+                          </button>
+                          <label
+                            hexpand
+                            halign={Gtk.Align.START}
+                            label={sinkInputDetails((d) => d[sid]?.name || "")}
+                          />
+                          <label
+                            label={sinkInputDetails((d) => `${Math.round((d[sid]?.vol ?? 0) * 100)}%`)}
+                          />
+                        </box>
+                        <SmoothSlider
+                          width={180}
+                          value={sinkInputDetails((d) => d[String(sid)]?.vol ?? 0.5)}
+                          onChange={(val) => run(`pactl set-sink-input-volume ${sid} ${Math.round(val * 100)}%`)}
+                        />
+                      </box>
+                    )}
+                  </For>
+                </box>
+
                 <button onClicked={() => execAsync("pavucontrol")}>
                   <label label="Открыть Pavucontrol" />
                 </button>
@@ -576,21 +672,14 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
                   <button onClicked={() => run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")}>
                     <label label="  " />
                   </button>
-                  <slider
-  hexpand
-  widthRequest={160}
-  min={0}
-  max={1}
-  step={0.01}
-  value={micVal}
-  $={(self) => {
-    self.connect("change-value", (_, _scroll, val) => {
-      const pct = Math.max(0, Math.min(100, Math.round(val * 100)));
-      run(`wpctl set-volume @DEFAULT_AUDIO_SOURCE@ ${pct}%`);
-      return false;
-    });
-  }}
-/>
+                  <SmoothSlider
+                    width={160}
+                    value={micVal}
+                    onChange={(val) => run(`wpctl set-volume @DEFAULT_AUDIO_SOURCE@ ${Math.round(val * 100)}%`)}
+                  />
+
+
+
                 </box>
               </box>
             </popover>
@@ -612,22 +701,12 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
             <popover>
               <box spacing={8} cssClasses={["popup-box"]}>
                 <label label="  " />
-                <slider
-  hexpand
-  widthRequest={160}
-  min={0.02}
-  max={1}
-  step={0.01}
-  value={lightVal}
-  $={(self) => {
-    self.connect("change-value", (_, _scroll, val) => {
-      const pct = Math.max(2, Math.min(100, Math.round(val * 100)));
-      run(`brightnessctl -d intel_backlight set ${pct}%`);
-      return false;
-    });
-  }}
-/>
-
+                <SmoothSlider
+                  width={160}
+                  min={0.02}
+                  value={lightVal}
+                  onChange={(val) => run(`brightnessctl -d intel_backlight set ${Math.round(val * 100)}%`)}
+                />
               </box>
             </popover>
           </menubutton>
