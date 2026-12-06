@@ -784,7 +784,7 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
 
           <button
             cssClasses={["power"]}
-            onClicked={() => run("~/.config/waybar/scripts/powermenu.sh")}
+            onClicked={() => run("~/.config/ags/scripts/powermenu.sh")}
           >
             <label label="⏻" />
           </button>

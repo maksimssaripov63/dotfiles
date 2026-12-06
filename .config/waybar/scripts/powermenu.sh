@@ -22,7 +22,7 @@ $screenoff) # 3. ПРОПИСЫВАЕМ СИЛОВОЙ ВЫКЛЮЧАТЕЛЬ Э
   hyprlisten_msg dispatch dpms off 2>/dev/null || hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'
   ;;
 $reboot)
-  systemctl poweroff
+  systemctl reboot
   ;;
 $lock)
   hyprlock
