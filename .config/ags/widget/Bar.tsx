@@ -154,9 +154,9 @@ const btDevices = createPoll([], 3000, [
   "sh", "-c",
   "bluetoothctl devices Paired 2>/dev/null | while read -r _ mac name; do conn=$(bluetoothctl info \"$mac\" 2>/dev/null | grep -q 'Connected: yes' && echo 1 || echo 0); echo \"$mac|$conn|$name\"; done",
 ], (o) => o.trim().split("\n").filter(Boolean).map((l) => {
-  const [mac, conn, ...rest] = l.split("|");
-  return { mac, connected: conn === "1", name: rest.join("|") };
-}));
+    const [mac, conn, ...rest] = l.split("|");
+    return { mac, connected: conn === "1", name: rest.join("|") };
+  }));
 
 
 // --- 8. Ваш кастомный USB-виджет ---
@@ -251,7 +251,7 @@ function SysTray() {
               });
               lclick.connect("pressed", () => {
                 if (item.isMenu) self.popup();
-                else item.activate(0, 0);
+                  else item.activate(0, 0);
               });
               self.add_controller(lclick);
             }}
@@ -272,13 +272,13 @@ function SmoothSlider({
   step = 0.01,
   width = 180,
 }: {
-  value: any;
-  onChange: (val: number) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  width?: number;
-}) {
+    value: any;
+    onChange: (val: number) => void;
+    min?: number;
+    max?: number;
+    step?: number;
+    width?: number;
+  }) {
   let draggingUntil = 0;
 
   return (
@@ -609,7 +609,7 @@ export default function Bar(gdkmonitor: Gdk.Monitor) {
               const scroll = new Gtk.EventControllerScroll({ flags: Gtk.EventControllerScrollFlags.VERTICAL, propagationPhase: Gtk.PropagationPhase.CAPTURE });
               scroll.connect("scroll", (_, _dx, dy) => {
                 if (dy < 0) run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V + 4) / 5) * 5 + 5 )); [ $NEW -le 100 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}%");
-                else run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V - 1) / 5) * 5 )); [ $NEW -ge 0 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}% || wpctl set-volume @DEFAULT_AUDIO_SINK@ 0%");
+                  else run("V=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2*100)}'); NEW=$(( ((V - 1) / 5) * 5 )); [ $NEW -ge 0 ] && wpctl set-volume @DEFAULT_AUDIO_SINK@ ${NEW}% || wpctl set-volume @DEFAULT_AUDIO_SINK@ 0%");
               });
               self.add_controller(scroll);
             }}
