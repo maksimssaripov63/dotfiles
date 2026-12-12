@@ -130,7 +130,7 @@ hl.config({
         limit = 0.0,
 
         -- time in milliseconds the cursor will stay magnified after a shake has ended
-        timeout = 2000,
+        timeout = 100,
 
         -- show cursor behaviour `tilt`, `rotate`, etc. while shaking
         effects = false,
